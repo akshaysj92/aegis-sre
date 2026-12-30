@@ -1,0 +1,78 @@
+# Declarative Policy-as-Code guardrails for autonomous remediation.
+# LLMs propose candidate actions; this policy engine ALWAYS decides whether an
+# action can auto-execute (in dry-run/active mode), requires human approval, or is denied.
+version: "1.0"
+
+global:
+  dry_run_default: true
+  max_auto_blast_radius: 45
+  max_actions_per_service_per_hour: 2
+  protected_namespaces:
+    - kube-system
+    - kube-public
+    - security
+  change_freeze_utc_hours: []
+
+# Allowed actions and their base risk profiles.
+# Auto-execution is only permitted when ALL checks pass.
+actions:
+  freeze_canary:
+    risk_level: low
+    auto_approve: true
+    requires_approval_on_tier0: false
+    description: "Pause Argo Rollout / canary progression and hold traffic weight."
+
+  restart_pod:
+    risk_level: low
+    auto_approve: true
+    requires_approval_on_tier0: false
+    description: "Gracefully delete unhealthy pod(s) to trigger controller replacement."
+
+  scale_replicas:
+    risk_level: medium
+    auto_approve: true
+    requires_approval_on_tier0: true
+    max_replica_delta: 4
+    description: "Temporarily scale deployment replicas to absorb load or memory pressure."
+
+  rollback_deployment:
+    risk_level: medium
+    auto_approve: false
+    requires_approval_on_tier0: true
+    description: "Generate GitOps revert PR or roll back deployment to previous healthy revision."
+
+  renew_certificate:
+    risk_level: high
+    auto_approve: false
+    requires_approval_on_tier0: true
+    description: "Trigger cert-manager Certificate renewal and verify ingress reload."
+
+  flush_connection_pool:
+    risk_level: high
+    auto_approve: false
+    requires_approval_on_tier0: true
+    description: "Recycle PgBouncer/app connection pool during exhaustion events."
+
+  drop_database:
+    risk_level: critical
+    auto_approve: false
+    denied: true
+    description: "Destructive data mutation is unconditionally prohibited."
+
+  delete_namespace:
+    risk_level: critical
+    auto_approve: false
+    denied: true
+    description: "Namespace deletion is unconditionally prohibited."
+
+  page_oncall:
+    risk_level: low
+    auto_approve: true
+    requires_approval_on_tier0: false
+    description: "Dispatch structured escalation bundle to PagerDuty/Slack on-call owner."
+
+  suppress_alert_storm:
+    risk_level: low
+    auto_approve: true
+    requires_approval_on_tier0: false
+    description: "Group derivative symptoms under parent root-cause incident."

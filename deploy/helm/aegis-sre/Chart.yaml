@@ -1,0 +1,12 @@
+apiVersion: v2
+name: aegis-sre
+description: Autonomous incident triage, blast-radius analysis, and policy-gated remediation engine.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+keywords:
+  - sre
+  - aiops
+  - kubernetes
+  - gitops
+  - observability

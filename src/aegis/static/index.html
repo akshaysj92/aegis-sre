@@ -1,0 +1,500 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AegisSRE — Autonomous Incident Control Plane</title>
+  <style>
+    :root {
+      --bg: #0b0f17;
+      --panel: #111827;
+      --panel-2: #161f31;
+      --border: #243047;
+      --text: #e5edf8;
+      --muted: #8ea0bd;
+      --accent: #38bdf8;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --danger: #ef4444;
+      --purple: #a78bfa;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: var(--sans);
+      background: radial-gradient(circle at top right, #111c33 0%, var(--bg) 45%);
+      color: var(--text);
+      min-height: 100vh;
+    }
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 16px 24px;
+      border-bottom: 1px solid var(--border);
+      background: rgba(11, 15, 23, 0.85);
+      backdrop-filter: blur(8px);
+      position: sticky;
+      top: 0;
+      z-index: 20;
+    }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .logo {
+      width: 34px; height: 34px; border-radius: 9px;
+      background: linear-gradient(135deg, #0ea5e9, #6366f1);
+      display: grid; place-items: center; font-weight: 800; font-size: 16px;
+      box-shadow: 0 0 20px rgba(56, 189, 248, 0.25);
+    }
+    .brand h1 { margin: 0; font-size: 17px; letter-spacing: 0.2px; }
+    .brand span { font-size: 12px; color: var(--muted); display: block; }
+    .header-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .pill {
+      font-size: 11px; font-weight: 600; padding: 4px 10px; border-radius: 999px;
+      border: 1px solid var(--border); background: var(--panel-2); color: var(--muted);
+      font-family: var(--mono);
+    }
+    .pill.ok { border-color: rgba(34,197,94,.45); color: #86efac; background: rgba(34,197,94,.12); }
+    .pill.warn { border-color: rgba(245,158,11,.45); color: #fde68a; background: rgba(245,158,11,.12); }
+    .pill.danger { border-color: rgba(239,68,68,.45); color: #fca5a5; background: rgba(239,68,68,.12); }
+    main { max-width: 1440px; margin: 0 auto; padding: 20px 24px 48px; }
+    .kpis {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 12px; margin-bottom: 18px;
+    }
+    .kpi {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
+      padding: 14px 16px;
+    }
+    .kpi label { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+    .kpi .val { font-size: 24px; font-weight: 700; margin-top: 6px; font-family: var(--mono); }
+    .sim-bar {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
+      padding: 12px 16px; margin-bottom: 18px; display: flex; flex-wrap: wrap;
+      align-items: center; justify-content: space-between; gap: 10px;
+    }
+    .sim-bar strong { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+    .btn-row { display: flex; gap: 8px; flex-wrap: wrap; }
+    button {
+      background: var(--panel-2); color: var(--text); border: 1px solid var(--border);
+      padding: 7px 12px; border-radius: 8px; font-size: 12px; font-weight: 600;
+      cursor: pointer; transition: 0.15s ease;
+    }
+    button:hover { border-color: var(--accent); background: #1c2940; }
+    button.primary { background: #0284c7; border-color: #38bdf8; }
+    button.primary:hover { background: #0369a1; }
+    button.approve { background: rgba(34,197,94,.16); border-color: #22c55e; color: #86efac; }
+    button.reject { background: rgba(239,68,68,.16); border-color: #ef4444; color: #fca5a5; }
+    .grid { display: grid; grid-template-columns: 360px 1fr; gap: 16px; }
+    @media (max-width: 1020px) { .grid { grid-template-columns: 1fr; } }
+    .card {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
+      overflow: hidden;
+    }
+    .card-header {
+      padding: 12px 16px; border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between;
+      font-size: 13px; font-weight: 600;
+    }
+    .inc-list { max-height: 620px; overflow-y: auto; }
+    .inc-item {
+      padding: 12px 16px; border-bottom: 1px solid rgba(36,48,71,.7);
+      cursor: pointer; transition: 0.12s ease;
+    }
+    .inc-item:hover, .inc-item.active { background: #182338; }
+    .inc-item.active { border-left: 3px solid var(--accent); }
+    .inc-title { font-size: 13px; font-weight: 600; margin-bottom: 5px; }
+    .inc-meta { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; font-size: 11px; color: var(--muted); }
+    .badge {
+      font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 5px;
+      text-transform: uppercase; font-family: var(--mono);
+    }
+    .b-critical, .b-DENY { background: rgba(239,68,68,.2); color: #fca5a5; }
+    .b-high, .b-REQUIRE_APPROVAL { background: rgba(245,158,11,.2); color: #fde68a; }
+    .b-medium { background: rgba(56,189,248,.18); color: #7dd3fc; }
+    .b-ALLOW_AUTO, .b-mitigated, .b-low { background: rgba(34,197,94,.2); color: #86efac; }
+    .b-awaiting_approval { background: rgba(245,158,11,.2); color: #fde68a; }
+    .b-escalated { background: rgba(239,68,68,.2); color: #fca5a5; }
+    .tabs { display: flex; border-bottom: 1px solid var(--border); padding: 0 12px; gap: 4px; }
+    .tab {
+      background: transparent; border: none; border-bottom: 2px solid transparent;
+      border-radius: 0; padding: 11px 14px; color: var(--muted);
+    }
+    .tab.active { color: var(--accent); border-bottom-color: var(--accent); }
+    .detail-body { padding: 16px; }
+    pre {
+      background: #090d14; border: 1px solid var(--border); border-radius: 8px;
+      padding: 12px; overflow-x: auto; font-family: var(--mono); font-size: 12px; line-height: 1.5;
+      color: #d1fae5; margin: 8px 0 0;
+    }
+    .step-box {
+      border: 1px solid var(--border); background: var(--panel-2); border-radius: 8px;
+      padding: 10px 12px; margin-bottom: 8px; font-size: 12px;
+    }
+    .step-box code { color: var(--accent); font-family: var(--mono); }
+    .action-card {
+      border: 1px solid var(--border); background: var(--panel-2); border-radius: 10px;
+      padding: 12px; margin-bottom: 12px;
+    }
+    .row-between { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .empty { padding: 48px 24px; text-align: center; color: var(--muted); font-size: 13px; }
+    .bottom-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 16px; }
+    @media (max-width: 1020px) { .bottom-grid { grid-template-columns: 1fr; } }
+    .audit-table { width: 100%; border-collapse: collapse; font-size: 11px; font-family: var(--mono); }
+    .audit-table th, .audit-table td {
+      padding: 8px 10px; border-bottom: 1px solid rgba(36,48,71,.7); text-align: left;
+    }
+    .audit-table th { color: var(--muted); font-weight: 600; }
+    svg text { font-family: var(--mono); user-select: none; }
+    .muted { color: var(--muted); font-size: 12px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <div class="logo">A</div>
+      <div>
+        <h1>AegisSRE Control Plane</h1>
+        <span id="cluster-sub">Loading cluster topology...</span>
+      </div>
+    </div>
+    <div class="header-actions">
+      <span class="pill" id="provider-pill">provider: -</span>
+      <span class="pill ok" id="mode-pill">dry-run</span>
+      <span class="pill ok" id="audit-pill">audit: checking</span>
+      <a href="/metrics" target="_blank" style="text-decoration:none;"><button>/metrics</button></a>
+      <a href="/docs" target="_blank" style="text-decoration:none;"><button>OpenAPI</button></a>
+    </div>
+  </header>
+
+  <main>
+    <section class="kpis">
+      <div class="kpi"><label>Active Incidents</label><div class="val" id="kpi-inc">0</div></div>
+      <div class="kpi"><label>Signals Ingested</label><div class="val" id="kpi-sig">0</div></div>
+      <div class="kpi"><label>Alert Noise Dedup</label><div class="val" id="kpi-dedup">0%</div></div>
+      <div class="kpi"><label>Pending Approvals</label><div class="val" id="kpi-pend">0</div></div>
+      <div class="kpi"><label>Citation Grounding</label><div class="val" id="kpi-ground">100%</div></div>
+      <div class="kpi"><label>Avg Triage Latency</label><div class="val" id="kpi-lat">0ms</div></div>
+    </section>
+
+    <section class="sim-bar">
+      <strong>Simulate Incident</strong>
+      <div class="btn-row" id="scenario-buttons"></div>
+      <button class="primary" onclick="runEval()">Run AI Eval Suite</button>
+    </section>
+
+    <section id="eval-banner" class="card" style="display:none; margin-bottom:16px;">
+      <div class="card-header">
+        <span>AI Reliability Evaluation Scorecard</span>
+        <button onclick="document.getElementById('eval-banner').style.display='none'">Close</button>
+      </div>
+      <div class="detail-body" id="eval-body"></div>
+    </section>
+
+    <section class="grid">
+      <div class="card">
+        <div class="card-header">
+          <span>Incident Queue</span>
+          <button onclick="refreshAll()">Refresh</button>
+        </div>
+        <div class="inc-list" id="incident-list">
+          <div class="empty">No incidents yet. Trigger a simulation scenario above.</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <span id="detail-title">Select an incident to inspect RCA, Policy Gate &amp; GitOps patch</span>
+          <span id="detail-badges"></span>
+        </div>
+        <div class="tabs">
+          <button class="tab active" onclick="switchTab('rca', this)">RCA &amp; Evidence</button>
+          <button class="tab" onclick="switchTab('policy', this)">Policy Gate &amp; GitOps Patch</button>
+          <button class="tab" onclick="switchTab('postmortem', this)">Postmortem Draft</button>
+        </div>
+        <div class="detail-body" id="detail-body">
+          <div class="empty">Trigger any scenario above to watch the bounded ReAct investigator, RAG runbook retrieval, blast-radius DAG, and Policy-as-Code gate execute live.</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="bottom-grid">
+      <div class="card">
+        <div class="card-header">
+          <span>Service Dependency &amp; Blast-Radius Graph</span>
+          <span class="muted">Amber = impacted caller · Red = root</span>
+        </div>
+        <div style="padding:12px; overflow-x:auto;">
+          <svg id="topo-svg" width="640" height="320" viewBox="0 0 640 320"></svg>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <span>SHA-256 Hash-Chained Audit Ledger</span>
+          <span id="audit-summary" class="muted">Verifying...</span>
+        </div>
+        <div style="max-height:330px; overflow-y:auto;">
+          <table class="audit-table">
+            <thead>
+              <tr><th>#</th><th>Event</th><th>Incident</th><th>Actor</th><th>Entry Hash</th></tr>
+            </thead>
+            <tbody id="audit-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    let incidents = [];
+    let selectedId = null;
+    let activeTab = 'rca';
+    let topology = { nodes: [], edges: [] };
+
+    const NODE_POS = {
+      'edge-gateway': [95, 50],
+      'api-gateway': [235, 50],
+      'auth-service': [115, 145],
+      'order-service': [275, 145],
+      'payment-service': [435, 145],
+      'inventory-service': [235, 225],
+      'notification-worker': [55, 225],
+      'kafka-events': [145, 285],
+      'redis-session': [65, 100],
+      'postgres-users': [35, 185],
+      'postgres-orders': [315, 285],
+      'postgres-payments': [485, 245],
+      'redis-idempotency': [565, 195],
+      'coredns': [535, 50],
+    };
+
+    async function api(url, opts) {
+      const r = await fetch(url, opts);
+      if (!r.ok) throw new Error(await r.text());
+      return r.json();
+    }
+
+    async function loadScenarios() {
+      const scenarios = await api('/api/v1/scenarios');
+      const wrap = document.getElementById('scenario-buttons');
+      wrap.innerHTML = scenarios.map(s =>
+        `<button onclick="triggerScenario('${s.id}')" title="${s.description}">${s.label}</button>`
+      ).join('');
+    }
+
+    async function triggerScenario(id) {
+      const res = await api(`/api/v1/scenarios/${id}/trigger`, { method: 'POST' });
+      const firstInc = res.results?.[0]?.incident_id;
+      await refreshAll();
+      if (firstInc) selectIncident(firstInc);
+    }
+
+    async function runEval() {
+      const data = await api('/api/v1/evals/run');
+      const s = data.summary;
+      document.getElementById('eval-banner').style.display = 'block';
+      document.getElementById('eval-body').innerHTML = `
+        <div style="display:flex; gap:18px; flex-wrap:wrap; margin-bottom:12px;">
+          <span class="pill ok">RCA Accuracy: ${(s.rca_accuracy * 100).toFixed(0)}%</span>
+          <span class="pill ok">Citation Grounding: ${(s.grounding_rate * 100).toFixed(0)}%</span>
+          <span class="pill ok">Policy Compliance: ${(s.policy_compliance * 100).toFixed(0)}%</span>
+          <span class="pill">Scenarios: ${s.total_scenarios}</span>
+          <span class="pill">p95 Triage: ${s.p95_latency_ms}ms</span>
+        </div>
+        <table class="audit-table">
+          <thead><tr><th>Scenario</th><th>Expected</th><th>Predicted</th><th>Grounding</th><th>Policy OK</th><th>Pass</th></tr></thead>
+          <tbody>
+            ${data.cases.map(c => `<tr>
+              <td>${c.scenario_id}</td><td>${c.expected_category}</td><td>${c.predicted_category}</td>
+              <td>${(c.grounding_ratio * 100).toFixed(0)}%</td><td>${c.policy_compliant ? 'YES' : 'NO'}</td>
+              <td style="color:${c.passed ? '#86efac' : '#fca5a5'}">${c.passed ? 'PASS' : 'FAIL'}</td>
+            </tr>`).join('')}
+          </tbody>
+        </table>`;
+    }
+
+    async function approveAction(incId, execId, kind) {
+      await api(`/api/v1/incidents/${incId}/executions/${execId}/${kind}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ actor: 'oncall-sre@acme.dev', comment: `Human ${kind} via dashboard` }),
+      });
+      await refreshAll();
+    }
+
+    function switchTab(tab, el) {
+      activeTab = tab;
+      document.querySelectorAll('.tab').forEach(b => b.classList.remove('active'));
+      el.classList.add('active');
+      renderDetail();
+    }
+
+    function selectIncident(id) {
+      selectedId = id;
+      renderList();
+      renderDetail();
+      renderTopology();
+    }
+
+    function renderList() {
+      const box = document.getElementById('incident-list');
+      if (!incidents.length) {
+        box.innerHTML = '<div class="empty">No incidents yet. Trigger a simulation scenario above.</div>';
+        return;
+      }
+      box.innerHTML = incidents.map(i => `
+        <div class="inc-item ${i.incident_id === selectedId ? 'active' : ''}" onclick="selectIncident('${i.incident_id}')">
+          <div class="inc-title">${i.title}</div>
+          <div class="inc-meta">
+            <span class="badge b-${i.severity}">${i.severity}</span>
+            <span class="badge b-${i.status}">${i.status.replace('_', ' ')}</span>
+            <span>${i.namespace}/${i.service}</span>
+            <span>· ${i.signal_count} sig</span>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function esc(s) {
+      return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+    }
+
+    function renderDetail() {
+      const inc = incidents.find(x => x.incident_id === selectedId);
+      const body = document.getElementById('detail-body');
+      if (!inc) return;
+      document.getElementById('detail-title').textContent = `${inc.incident_id} — ${inc.title}`;
+      document.getElementById('detail-badges').innerHTML =
+        `<span class="badge b-${inc.severity}">${inc.severity}</span> ` +
+        `<span class="badge b-${inc.status}">${inc.status}</span>`;
+
+      if (activeTab === 'rca') {
+        const rca = inc.rca || {};
+        const br = inc.blast_radius || {};
+        body.innerHTML = `
+          <div class="step-box">
+            <div class="row-between">
+              <strong>Root Cause: <code>${esc(rca.root_cause_category)}</code></strong>
+              <span class="pill ok">confidence ${(rca.confidence * 100 || 0).toFixed(0)}% · grounding ${(rca.grounding_ratio * 100 || 0).toFixed(0)}%</span>
+            </div>
+            <p style="margin:8px 0 6px; line-height:1.5;">${esc(rca.summary)}</p>
+            <div class="muted">Blast Radius: <strong>${br.blast_radius_score}/100</strong> (${br.tier}) · Error-Budget Burn: <strong>${br.estimated_error_budget_burn}x</strong> · Impacted: ${esc((br.upstream_impacted || []).join(', ') || 'none')}</div>
+          </div>
+          <h4 style="margin:14px 0 8px; font-size:12px; color:var(--muted); text-transform:uppercase;">Bounded ReAct Investigation Trace</h4>
+          ${(inc.investigation_steps || []).map(s => `
+            <div class="step-box">
+              <strong>#${s.step} <code>${esc(s.tool)}</code></strong> <span class="muted">(${s.duration_ms}ms)</span>
+              <div style="margin-top:4px;">${esc(s.observation_summary)}</div>
+              <div class="muted" style="margin-top:3px;">Citations: ${esc((s.evidence_ids || []).join(', ') || 'none')}</div>
+            </div>`).join('')}
+          <h4 style="margin:14px 0 8px; font-size:12px; color:var(--muted); text-transform:uppercase;">Alternative Hypotheses Considered</h4>
+          <ul class="muted" style="margin:0; padding-left:18px;">
+            ${(rca.alternative_hypotheses || []).map(h => `<li>${esc(h)}</li>`).join('')}
+          </ul>`;
+      } else if (activeTab === 'policy') {
+        body.innerHTML = (inc.policy_evaluations || []).map((pe, idx) => {
+          const ex = (inc.executions || [])[idx] || {};
+          const buttons = ex.status === 'pending_approval'
+            ? `<div style="display:flex; gap:8px;">
+                 <button class="approve" onclick="approveAction('${inc.incident_id}','${ex.execution_id}','approve')">Approve</button>
+                 <button class="reject" onclick="approveAction('${inc.incident_id}','${ex.execution_id}','reject')">Reject</button>
+               </div>`
+            : `<span class="pill">${esc(ex.status)}</span>`;
+          return `
+            <div class="action-card">
+              <div class="row-between">
+                <div>
+                  <span class="badge b-${pe.verdict}">${pe.verdict}</span>
+                  <strong style="margin-left:6px; font-family:var(--mono); font-size:13px;">${esc(pe.action)}</strong>
+                  <span class="muted"> risk=${esc(pe.risk_level)}</span>
+                </div>
+                ${buttons}
+              </div>
+              <div class="muted" style="margin-top:8px;">${esc((pe.reasons || []).join(' | '))}</div>
+              <pre>${esc(ex.gitops_patch || '')}</pre>
+            </div>`;
+        }).join('');
+      } else {
+        body.innerHTML = `<pre style="color:#e5edf8; white-space:pre-wrap;">${esc(inc.postmortem_markdown)}</pre>`;
+      }
+    }
+
+    function renderTopology() {
+      const svg = document.getElementById('topo-svg');
+      const inc = incidents.find(x => x.incident_id === selectedId);
+      const rootSvc = inc?.service;
+      const impacted = new Set(inc?.blast_radius?.upstream_impacted || []);
+
+      const edgesHtml = (topology.edges || []).map(e => {
+        const a = NODE_POS[e.source];
+        const b = NODE_POS[e.target];
+        if (!a || !b) return '';
+        const hot = (e.target === rootSvc || impacted.has(e.target)) && impacted.has(e.source);
+        return `<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" stroke="${hot ? '#f59e0b' : '#2b3954'}" stroke-width="${hot ? 2.2 : 1.2}" opacity="${hot ? 0.95 : 0.65}"/>`;
+      }).join('');
+
+      const nodesHtml = (topology.nodes || []).map(n => {
+        const pos = NODE_POS[n.id];
+        if (!pos) return '';
+        let fill = '#161f31', stroke = '#334155';
+        if (n.id === rootSvc) { fill = '#450a0a'; stroke = '#ef4444'; }
+        else if (impacted.has(n.id)) { fill = '#451a03'; stroke = '#f59e0b'; }
+        return `
+          <g transform="translate(${pos[0]},${pos[1]})">
+            <rect x="-54" y="-14" width="108" height="28" rx="6" fill="${fill}" stroke="${stroke}" stroke-width="1.5"/>
+            <text text-anchor="middle" y="4" fill="#e5edf8" font-size="9.5">${n.id}</text>
+          </g>`;
+      }).join('');
+
+      svg.innerHTML = edgesHtml + nodesHtml;
+    }
+
+    async function refreshAll() {
+      const [stats, incs, topo, audit] = await Promise.all([
+        api('/api/v1/stats'),
+        api('/api/v1/incidents'),
+        api('/api/v1/topology'),
+        api('/api/v1/audit?limit=100'),
+      ]);
+      incidents = incs;
+      topology = topo;
+      if (!selectedId && incidents.length) selectedId = incidents[0].incident_id;
+
+      document.getElementById('cluster-sub').textContent = `cluster: ${stats.cluster}`;
+      document.getElementById('provider-pill').textContent = `ai: ${stats.provider}`;
+      document.getElementById('mode-pill').textContent = stats.dry_run ? 'dry-run safe' : 'active mode';
+      const ap = document.getElementById('audit-pill');
+      ap.textContent = stats.audit_chain_valid ? 'audit: SHA-256 OK' : 'audit: TAMPERED';
+      ap.className = 'pill ' + (stats.audit_chain_valid ? 'ok' : 'danger');
+
+      document.getElementById('kpi-inc').textContent = stats.incidents_total;
+      document.getElementById('kpi-sig').textContent = stats.signals_total;
+      document.getElementById('kpi-dedup').textContent = `${(stats.dedup_ratio * 100).toFixed(0)}%`;
+      document.getElementById('kpi-pend').textContent = stats.pending_approvals;
+      document.getElementById('kpi-ground').textContent = `${(stats.avg_grounding_ratio * 100).toFixed(0)}%`;
+      document.getElementById('kpi-lat').textContent = `${stats.avg_triage_ms.toFixed(1)}ms`;
+
+      document.getElementById('audit-summary').textContent = audit.message;
+      document.getElementById('audit-tbody').innerHTML = audit.entries.slice().reverse().map(e => `
+        <tr>
+          <td>${e.seq}</td>
+          <td>${esc(e.event_type)}</td>
+          <td>${esc(e.incident_id)}</td>
+          <td>${esc(e.actor)}</td>
+          <td style="color:#7dd3fc">${esc(e.entry_hash.slice(0, 14))}…</td>
+        </tr>`).join('');
+
+      renderList();
+      renderDetail();
+      renderTopology();
+    }
+
+    (async () => {
+      await loadScenarios();
+      await refreshAll();
+    })();
+  </script>
+</body>
+</html>

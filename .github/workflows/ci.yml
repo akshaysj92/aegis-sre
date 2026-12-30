@@ -1,0 +1,88 @@
+name: CI
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality-and-evals:
+    name: Lint, Typecheck, Tests & AI Evals
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install package and dev tooling
+        run: python -m pip install --upgrade pip && pip install -e ".[dev]"
+
+      - name: Lint and format check (ruff)
+        run: |
+          ruff check src tests
+          ruff format --check src tests
+
+      - name: Static type check (mypy)
+        run: mypy src
+
+      - name: Run unit & lifecycle tests
+        run: pytest -v
+
+      - name: AI Reliability Evaluation Gate
+        run: |
+          python -m aegis.evals.runner \
+            --min-rca-accuracy 1.0 \
+            --min-grounding-rate 1.0 \
+            --min-policy-compliance 1.0 \
+            --json-out eval-report.json \
+            --md-out eval-report.md
+          cat eval-report.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload evaluation scorecard
+        uses: actions/upload-artifact@v4
+        with:
+          name: aegis-eval-report
+          path: |
+            eval-report.json
+            eval-report.md
+
+  container-build:
+    name: Hardened Container Build
+    runs-on: ubuntu-latest
+    needs: quality-and-evals
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build image (no push on CI)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: false
+          tags: aegis-sre:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  helm-validate:
+    name: Helm Chart Lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: azure/setup-helm@v4
+
+      - name: Lint and render Helm chart
+        run: |
+          helm lint deploy/helm/aegis-sre
+          helm template aegis-sre deploy/helm/aegis-sre > /dev/null

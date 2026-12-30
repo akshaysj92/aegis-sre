@@ -1,0 +1,140 @@
+# Production service dependency topology used by the blast-radius analyzer.
+# Dependencies point from caller -> callee (upstream -> downstream).
+version: "1.0"
+cluster: "prod-eks-ap-south-1"
+
+services:
+  - name: edge-gateway
+    namespace: ingress
+    tier: tier-0
+    owner: platform-edge
+    slo_availability: 99.95
+    customer_facing: true
+    dependencies:
+      - api-gateway
+      - coredns
+
+  - name: api-gateway
+    namespace: platform
+    tier: tier-0
+    owner: platform-api
+    slo_availability: 99.95
+    customer_facing: true
+    dependencies:
+      - auth-service
+      - order-service
+      - payment-service
+      - coredns
+
+  - name: auth-service
+    namespace: identity
+    tier: tier-0
+    owner: security-identity
+    slo_availability: 99.99
+    customer_facing: true
+    dependencies:
+      - redis-session
+      - postgres-users
+      - coredns
+
+  - name: order-service
+    namespace: commerce
+    tier: tier-1
+    owner: checkout-team
+    slo_availability: 99.9
+    customer_facing: true
+    dependencies:
+      - payment-service
+      - inventory-service
+      - kafka-events
+      - postgres-orders
+      - coredns
+
+  - name: payment-service
+    namespace: payments
+    tier: tier-0
+    owner: payments-core
+    slo_availability: 99.99
+    customer_facing: true
+    dependencies:
+      - postgres-payments
+      - redis-idempotency
+      - coredns
+
+  - name: inventory-service
+    namespace: commerce
+    tier: tier-2
+    owner: fulfillment-team
+    slo_availability: 99.5
+    customer_facing: false
+    dependencies:
+      - postgres-orders
+      - kafka-events
+      - coredns
+
+  - name: notification-worker
+    namespace: messaging
+    tier: tier-2
+    owner: comms-team
+    slo_availability: 99.0
+    customer_facing: false
+    dependencies:
+      - kafka-events
+      - coredns
+
+  - name: kafka-events
+    namespace: data-infra
+    tier: tier-1
+    owner: data-platform
+    slo_availability: 99.9
+    customer_facing: false
+    dependencies:
+      - coredns
+
+  - name: redis-session
+    namespace: data-infra
+    tier: tier-0
+    owner: data-platform
+    slo_availability: 99.99
+    customer_facing: false
+    dependencies: []
+
+  - name: redis-idempotency
+    namespace: payments
+    tier: tier-0
+    owner: payments-core
+    slo_availability: 99.99
+    customer_facing: false
+    dependencies: []
+
+  - name: postgres-users
+    namespace: identity
+    tier: tier-0
+    owner: data-platform
+    slo_availability: 99.99
+    customer_facing: false
+    dependencies: []
+
+  - name: postgres-orders
+    namespace: commerce
+    tier: tier-1
+    owner: data-platform
+    slo_availability: 99.95
+    customer_facing: false
+    dependencies: []
+
+  - name: postgres-payments
+    namespace: payments
+    tier: tier-0
+    owner: data-platform
+    slo_availability: 99.99
+    customer_facing: false
+    dependencies: []
+
+  - name: coredns
+    namespace: kube-system
+    tier: tier-0
+    owner: platform-infra
+    slo_availability: 99.99
+    customer_facing: false
+    dependencies: []
